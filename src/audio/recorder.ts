@@ -9,7 +9,7 @@ export class Recorder {
   private source!: MediaStreamAudioSourceNode;
   private mr: MediaRecorder | null = null;
   private chunks: BlobPart[] = [];
-  private data!: Float32Array;
+  private data!: Float32Array<ArrayBuffer>;
 
   static async open(o: OpenOptions): Promise<Recorder> {
     const r = new Recorder();
