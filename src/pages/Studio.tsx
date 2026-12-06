@@ -1,8 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Mic } from "lucide-react";
 import { Recorder } from "../audio/recorder";
 import { decodeBlob, encodeWav } from "../audio/wav";
 import { fmtTime, getAppSettings, newId, saveProject } from "../db";
+import { Button } from "../components/ui/Button";
+import { Meter } from "../components/ui/Meter";
+import { Slider } from "../components/ui/Slider";
+import { Toggle } from "../components/ui/Toggle";
+import { Banner } from "../components/ui/Toast";
+
+const roomHint: Record<string, string> = {
+  Quiet: "Good. Background noise is low.",
+  Moderate: "Some background noise. Cleanup will handle it.",
+  Loud: "Your room is noisy. Move somewhere quieter for the best result."
+};
+
+function RecordButton({ recording, disabled, onClick }: { recording: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={recording ? "Stop recording" : "Start recording"}
+      className="relative inline-flex h-24 w-24 items-center justify-center rounded-full border-4 border-rec bg-surface transition-transform duration-150 active:scale-95 disabled:opacity-50"
+    >
+      {recording && <span aria-hidden="true" className="absolute inset-[-4px] rounded-full border-4 border-rec animate-rec-ring" />}
+      <span
+        aria-hidden="true"
+        className={`block bg-rec transition-all duration-200 ${recording ? "h-8 w-8 rounded-[6px]" : "h-16 w-16 rounded-full"}`}
+      />
+    </button>
+  );
+}
 
 export default function Studio() {
   const nav = useNavigate();
@@ -83,53 +113,70 @@ export default function Studio() {
     }
   }
 
+  const status = saving ? "Saving…" : recording ? "Recording. Press to stop." : "Press to record.";
+  const [errTitle, ...errRest] = error.split(". ");
+
   return (
-    <div className="grid gap-6" style={{ maxWidth: 640, margin: "0 auto" }}>
-      <h1 style={{ fontSize: 36 }}>Record</h1>
-      {error && <div className="note err" role="alert">{error}</div>}
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-xl md:text-2xl">Record</h1>
+        <p className="text-soft">The raw recording is always kept, so you can change the cleanup later.</p>
+      </div>
 
-      <div className="panel grid gap-5">
-        {!open ? (
-          <div className="grid gap-3">
-            <p className="muted">Test your microphone first to check the level and the room.</p>
-            <div><button className="btn primary" onClick={openMic}>Test microphone</button></div>
-          </div>
-        ) : (
-          <>
-            <div className="grid gap-2">
-              <div className="flex justify-between text-sm"><span>Input level</span><span className="muted">Room noise: {room}</span></div>
-              <div className={"meter" + (clip ? " hot" : "")} role="meter" aria-valuenow={Math.round(level * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Input level">
-                <div style={{ width: `${level * 100}%` }} />
-              </div>
-              {clip && <div className="note err">Too loud. Move back from the mic or lower the input volume.</div>}
-              {!clip && room === "Loud" && <div className="note">Your room is noisy. Move somewhere quieter for the best result.</div>}
+      {error && (
+        <Banner tone="error" title={`${errTitle}.`} onDismiss={() => setError("")}>
+          {errRest.join(". ")}
+          {!open && (
+            <div className="pt-2"><Button onClick={openMic}>Try again</Button></div>
+          )}
+        </Banner>
+      )}
+
+      {!open ? (
+        <section aria-labelledby="idle-title" className="flex flex-col items-start gap-4 rounded-panel border border-line bg-surface p-6 md:p-10">
+          <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-tide-wash text-tide">
+            <Mic size={26} aria-hidden="true" />
+          </span>
+          <h2 id="idle-title" className="text-lg">Check your microphone</h2>
+          <p className="max-w-prose text-soft">Test your microphone first to check the level and the room.</p>
+          <Button variant="primary" size="lg" onClick={openMic}>Test microphone</Button>
+        </section>
+      ) : (
+        <>
+          <section aria-label="Input level" className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4 md:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold">Input level</span>
+              <span className="text-sm text-soft">Room noise: <strong className="font-semibold text-ink">{room}</strong></span>
             </div>
+            <Meter label="Input level" value={level} hot={clip} valueText={clip ? "Clipping" : `${Math.round(level * 100)}%`} />
+            {clip
+              ? <p className="text-sm font-semibold text-rec">Too loud. Move back from the mic or lower the input volume.</p>
+              : <p className="text-sm text-soft">{roomHint[room]}</p>}
+          </section>
 
-            <label className="field">Microphone
-              <select value={deviceId} disabled={recording} onChange={(e) => setDeviceId(e.target.value)} >
+          <section aria-label="Recorder" className="flex flex-col items-center gap-4 rounded-panel border border-line bg-surface px-4 py-8 md:py-12">
+            <RecordButton recording={recording} disabled={saving} onClick={recording ? stop : start} />
+            <p className={`tabular font-display text-2xl font-bold md:text-3xl ${recording ? "text-rec" : "text-ink"}`} aria-label={`Elapsed ${fmtTime(secs)}`}>
+              {fmtTime(secs)}
+            </p>
+            <p className="text-sm text-soft" role="status" aria-live="polite">{status}</p>
+          </section>
+
+          <section aria-labelledby="opts-title" className="flex flex-col gap-5 rounded-panel border border-line bg-surface p-4 md:p-6">
+            <h2 id="opts-title" className="text-lg">Input options</h2>
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              Microphone
+              <select className="input font-normal" value={deviceId} disabled={recording} onChange={(e) => setDeviceId(e.target.value)}>
                 <option value="">Default</option>
                 {devices.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Microphone"}</option>)}
               </select>
             </label>
-
-            <label className="flex items-center gap-3" style={{ fontWeight: 500 }}>
-              <input type="checkbox" checked={suppress} disabled={recording} onChange={(e) => setSuppress(e.target.checked)} />
-              Reduce noise while recording (browser filter)
-            </label>
-
-            <label className="field">Cleanup strength for the saved take: {Math.round(strength * 100)}%
-              <input type="range" min={0} max={1} step={0.05} value={strength} onChange={(e) => setStrength(+e.target.value)} />
-            </label>
-
-            <div className="flex flex-col items-center gap-3" style={{ paddingTop: 8 }}>
-              <button className={"recbtn" + (recording ? " on" : "")} onClick={recording ? stop : start} disabled={saving} aria-label={recording ? "Stop recording" : "Start recording"} />
-              <div style={{ fontFamily: "Bricolage Grotesque", fontSize: 28 }}>{fmtTime(secs)}</div>
-              <p className="muted" style={{ fontSize: 14 }}>{saving ? "Saving…" : recording ? "Recording. Press to stop." : "Press to record."}</p>
-            </div>
-          </>
-        )}
-      </div>
-      <p className="muted" style={{ fontSize: 14 }}>The raw recording is always kept, so you can change the cleanup later.</p>
+            <Toggle label="Reduce noise while recording" hint="Uses your browser's built-in filter." checked={suppress} disabled={recording} onChange={setSuppress} />
+            <Slider label="Cleanup strength for the saved take" value={strength} min={0} max={1} step={0.05}
+              display={`${Math.round(strength * 100)}%`} onChange={setStrength} />
+          </section>
+        </>
+      )}
     </div>
   );
 }
