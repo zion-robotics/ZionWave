@@ -1,0 +1,11 @@
+{
+  "name": "ZionWave",
+  "short_name": "ZionWave",
+  "description": "Record clean audio in your browser.",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F1F4F3",
+  "theme_color": "#12202E",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
